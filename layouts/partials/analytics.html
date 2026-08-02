@@ -1,0 +1,69 @@
+{{ if .Site.Params.googleAnalytics.enabled }}
+<!-- Google Analytics：严格延迟（idle/scroll/touch 才触发，不占首屏）。能直连 google 则用官方 gtag.js；
+     直连失败（大陆被墙 / 被广告拦截）则改发轻量 beacon 给 CF Worker 转发 GA4 -->
+<script>
+    (function () {
+        var tid = '{{ .Site.Params.googleAnalytics.id }}';
+        var api = '{{ .Site.Params.googleAnalytics.proxy }}';
+        var fired = false, loaded = false;
+
+        function sendCF() {
+            // 未配置 proxy（自建反代）时跳过 beacon，仅用官方 gtag
+            if (fired || !api) return; fired = true;
+            var q = 'dt=' + encodeURIComponent(document.title)
+                + '&dr=' + encodeURIComponent(document.referrer)
+                + '&ul=' + encodeURIComponent((navigator.language || '').toLowerCase())
+                + '&sr=' + encodeURIComponent(screen.width + 'x' + screen.height)
+                + '&sid=' + Math.floor(Math.random() * 1e9)
+                + '&z=' + Date.now();
+            var img = new Image(); img.src = api + '?' + q;
+        }
+
+        function initGtag() {
+            if (fired) return; fired = true;
+            window.dataLayer = window.dataLayer || [];
+            function gtag() { window.dataLayer.push(arguments); }
+            window.gtag = gtag;
+            gtag('js', new Date());
+            gtag('config', tid);
+        }
+
+        function loadGA() {
+            if (loaded || fired) return; loaded = true;
+            var s = document.createElement('script');
+            s.async = true;
+            s.src = 'https://www.googletagmanager.com/gtag/js?id=' + tid;
+            s.onload = initGtag;
+            s.onerror = sendCF;
+            document.head.appendChild(s);
+            setTimeout(function () { if (!window.gtag) sendCF(); }, 3000);
+        }
+
+        if ('requestIdleCallback' in window) requestIdleCallback(loadGA, { timeout: 4000 });
+        else window.setTimeout(loadGA, 2500);
+        window.addEventListener('scroll', loadGA, { once: true, passive: true });
+        window.addEventListener('touchstart', loadGA, { once: true, passive: true });
+    })();
+</script>
+{{ end }}
+
+{{ if .Site.Params.cloudflareWebAnalytics.enabled }}
+<!-- Cloudflare Web Analytics：懒加载（空闲/滚动/触摸才拉 beacon，不抢首屏） -->
+<script>
+    (function () {
+        var loaded = false;
+        function loadWA() {
+            if (loaded) return; loaded = true;
+            var s = document.createElement('script');
+            s.type = 'module';
+            s.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+            s.setAttribute('data-cf-beacon', '{"token": "{{ .Site.Params.cloudflareWebAnalytics.token }}"}');
+            document.head.appendChild(s);
+        }
+        if ('requestIdleCallback' in window) requestIdleCallback(loadWA, { timeout: 4000 });
+        else window.setTimeout(loadWA, 2500);
+        window.addEventListener('scroll', loadWA, { once: true, passive: true });
+        window.addEventListener('touchstart', loadWA, { once: true, passive: true });
+    })();
+</script>
+{{ end }}
